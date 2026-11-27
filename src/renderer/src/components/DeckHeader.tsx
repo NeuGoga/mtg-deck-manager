@@ -46,6 +46,8 @@ export default function DeckHeader({
     }
   }, [activeDeck.coverCardId, activeDeck.coverCardUrl])
 
+  const displayedCoverImg = activeDeck.coverCardId && activeDeck.coverCardUrl ? coverImg : null
+
   const mainboardCards = hydratedCards
     .filter((c) => c.section.toLowerCase() !== 'sideboard')
     .reduce((sum, c) => sum + c.quantity, 0)
@@ -113,7 +115,7 @@ export default function DeckHeader({
               left: '-10%',
               width: '120%',
               height: '120%',
-              backgroundImage: `url(${coverImg || activeDeck.coverCardUrl})`,
+              backgroundImage: `url(${displayedCoverImg || activeDeck.coverCardUrl})`,
               backgroundSize: 'cover',
               backgroundPosition: 'center 20%',
               filter: 'blur(20px)',
@@ -136,45 +138,55 @@ export default function DeckHeader({
         style={{
           position: 'relative',
           zIndex: 2,
-          padding: '30px',
+          padding: 'clamp(16px, 2.5vw, 30px)',
           display: 'flex',
           flexDirection: 'column',
           gap: '12px'
         }}
       >
-        <button
-          onClick={onGoBack}
+        <div
           style={{
-            position: 'absolute',
-            top: '30px',
-            right: '30px',
-            padding: '6px 15px',
-            cursor: 'pointer',
-            backgroundColor: t.element,
-            color: t.text,
-            border: `1px solid ${t.border}`,
-            borderRadius: '4px',
-            fontSize: '13px'
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            gap: '12px',
+            flexWrap: 'wrap'
           }}
         >
-          ← Back to Decks
-        </button>
+          <input
+            value={activeDeck.name}
+            onChange={(e) => updateActiveDeck({ name: e.target.value })}
+            style={{
+              fontSize: 'clamp(22px, 3vw, 36px)',
+              fontWeight: 'bold',
+              padding: '0',
+              backgroundColor: 'transparent',
+              color: t.text,
+              border: 'none',
+              outline: 'none',
+              flex: '1 1 260px',
+              minWidth: 0,
+              textShadow: '0 2px 4px rgba(0,0,0,0.4)'
+            }}
+          />
 
-        <input
-          value={activeDeck.name}
-          onChange={(e) => updateActiveDeck({ name: e.target.value })}
-          style={{
-            fontSize: '36px',
-            fontWeight: 'bold',
-            padding: '0',
-            backgroundColor: 'transparent',
-            color: t.text,
-            border: 'none',
-            outline: 'none',
-            width: '80%',
-            textShadow: '0 2px 4px rgba(0,0,0,0.4)'
-          }}
-        />
+          <button
+            onClick={onGoBack}
+            style={{
+              padding: '6px 15px',
+              cursor: 'pointer',
+              backgroundColor: t.element,
+              color: t.text,
+              border: `1px solid ${t.border}`,
+              borderRadius: '4px',
+              fontSize: '13px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0
+            }}
+          >
+            ← Back to Decks
+          </button>
+        </div>
 
         <div
           style={{
@@ -182,7 +194,8 @@ export default function DeckHeader({
             alignItems: 'center',
             gap: '10px',
             fontSize: '14px',
-            color: t.text
+            color: t.text,
+            flexWrap: 'wrap'
           }}
         >
           <select
@@ -234,7 +247,7 @@ export default function DeckHeader({
                   padding: '15px',
                   zIndex: 100,
                   width: 'max-content',
-                  maxWidth: '350px'
+                  maxWidth: 'min(350px, 85vw)'
                 }}
               >
                 <strong style={{ color: t.danger, display: 'block', marginBottom: '8px' }}>
@@ -266,7 +279,8 @@ export default function DeckHeader({
             alignItems: 'center',
             gap: '10px',
             fontSize: '14px',
-            color: t.text
+            color: t.text,
+            flexWrap: 'wrap'
           }}
         >
           <span style={{ color: t.subText }}>Size:</span>
@@ -359,7 +373,7 @@ export default function DeckHeader({
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
           <button
             onClick={onExportList}
             style={{

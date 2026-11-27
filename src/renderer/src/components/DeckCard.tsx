@@ -24,31 +24,34 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
     }
   }, [deck.coverCardId, deck.coverCardUrl])
 
+  const displayedCoverImg = deck.coverCardId && deck.coverCardUrl ? coverImg : null
+
   return (
     <div
       onClick={onClick}
       onMouseEnter={(e) => {
         setIsHovered(true)
         e.currentTarget.style.transform = 'translateY(-5px) translateZ(0)'
-        e.currentTarget.style.boxShadow = `0 12px 20px rgba(0,0,0,0.6)`
+        e.currentTarget.style.boxShadow = '0 12px 20px rgba(0,0,0,0.6)'
       }}
       onMouseLeave={(e) => {
         setIsHovered(false)
         e.currentTarget.style.transform = 'translateY(0) translateZ(0)'
-        e.currentTarget.style.boxShadow = `0 8px 16px rgba(0,0,0,0.4)`
+        e.currentTarget.style.boxShadow = '0 8px 16px rgba(0,0,0,0.4)'
       }}
       style={{
-        width: '180px',
-        height: '260px',
+        width: '100%',
+        aspectRatio: '180 / 260',
         backgroundColor: theme.panel,
         borderRadius: '10px',
         cursor: 'pointer',
-        border: `7px solid ${theme.cardBorder}`,
+        border: `6px solid ${theme.cardBorder}`,
         display: 'flex',
         flexDirection: 'column',
         boxShadow: '0 8px 16px rgba(0,0,0,0.4)',
-        transition: 'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
-        willChange: 'height, margin-bottom',
+        transition:
+          'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
+        willChange: 'transform, box-shadow',
         transform: 'translateZ(0)',
         overflow: 'hidden',
         position: 'relative'
@@ -92,16 +95,17 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
 
       <div
         style={{
-          height: '100px',
+          height: '39%',
           width: '100%',
           backgroundColor: theme.inputBg,
           borderBottom: `2px solid ${theme.cardBorder}`,
-          overflow: 'hidden'
+          overflow: 'hidden',
+          flexShrink: 0
         }}
       >
-        {coverImg ? (
+        {displayedCoverImg ? (
           <img
-            src={coverImg}
+            src={displayedCoverImg}
             style={{
               width: '100%',
               height: '100%',
@@ -130,18 +134,19 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
 
       <div
         style={{
-          height: '32px',
+          minHeight: '32px',
           backgroundColor: theme.element,
           borderBottom: `2px solid ${theme.cardBorder}`,
           display: 'flex',
           alignItems: 'center',
-          padding: '0 10px',
+          padding: '4px 10px',
           fontWeight: 'bold',
           fontSize: '13px',
           color: theme.text,
           whiteSpace: 'nowrap',
           overflow: 'hidden',
-          textOverflow: 'ellipsis'
+          textOverflow: 'ellipsis',
+          flexShrink: 0
         }}
       >
         {deck.name}
@@ -150,10 +155,12 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
       <div
         style={{
           flex: 1,
+          minHeight: 0,
           padding: '10px',
           display: 'flex',
           flexDirection: 'column',
-          backgroundColor: theme.panel
+          backgroundColor: theme.panel,
+          overflow: 'hidden'
         }}
       >
         <div
@@ -162,18 +169,28 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
             marginBottom: '8px',
             display: 'flex',
             justifyContent: 'space-between',
-            color: theme.text
+            color: theme.text,
+            gap: '6px'
           }}
         >
           <span>
             <strong>{deck.format}</strong>
           </span>
-          <span style={{ color: theme.subText }}>
+          <span style={{ color: theme.subText, whiteSpace: 'nowrap' }}>
             {deck.cards.reduce((sum, c) => sum + c.quantity, 0)} Cards
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: 'auto' }}>
+        <div
+          style={{
+            display: 'flex',
+            gap: '4px',
+            flexWrap: 'wrap',
+            marginTop: 'auto',
+            overflow: 'hidden',
+            maxHeight: '54px'
+          }}
+        >
           {deck.tags.map((tag) => (
             <span
               key={tag}
@@ -181,7 +198,7 @@ export default function DeckCard({ deck, onClick, onDelete, theme }: DeckCardPro
                 fontSize: '9px',
                 backgroundColor: theme.element,
                 color: theme.text,
-                padding: '4px 6px',
+                padding: '3px 6px',
                 borderRadius: '10px',
                 border: `1px solid ${theme.border}`
               }}

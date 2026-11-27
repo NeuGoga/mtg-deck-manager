@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { Deck } from '../types'
 import DeckCard from './DeckCard'
 
@@ -14,6 +14,48 @@ interface HomeProps {
   onDeleteDeck: (id: number) => void
 }
 
+const ArrowButton = ({
+  direction,
+  onClick,
+  isHidden,
+  arrowWidth,
+  fontSize,
+  color
+}: {
+  direction: 'prev' | 'next'
+  onClick: () => void
+  isHidden: boolean
+  arrowWidth: number
+  fontSize: string
+  color: string
+}) => (
+  <button
+    onClick={onClick}
+    aria-label={direction === 'prev' ? 'Previous page' : 'Next page'}
+    style={{
+      background: 'transparent',
+      border: 'none',
+      color,
+      fontSize,
+      cursor: 'pointer',
+      width: `${arrowWidth}px`,
+      padding: '10px 0',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      flexShrink: 0,
+      transition: 'transform 0.2s',
+      willChange: 'transform',
+      transform: 'translateZ(0)',
+      visibility: isHidden ? 'hidden' : 'visible'
+    }}
+    onMouseEnter={(e) => !isHidden && (e.currentTarget.style.transform = 'scale(1.2)')}
+    onMouseLeave={(e) => !isHidden && (e.currentTarget.style.transform = 'scale(1)')}
+  >
+    {direction === 'prev' ? '◀' : '▶'}
+  </button>
+)
+
 export default function Home({
   decks,
   theme,
@@ -25,9 +67,41 @@ export default function Home({
   const [searchFilter, setSearchFilter] = useState(savedSearchFilter)
   const [currentPage, setCurrentPage] = useState(savedCurrentPage)
   const [animDir, setAnimDir] = useState<'next' | 'prev' | null>(null)
+  const [stageSize, setStageSize] = useState({ width: 1100, height: 600 })
 
+  const stageRef = useRef<HTMLDivElement>(null)
   const lastScrollTime = useRef(0)
-  const itemsPerPage = 10
+
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const updateSize = () => {
+      setStageSize({ width: el.clientWidth, height: el.clientHeight })
+    }
+    updateSize()
+    const observer = new ResizeObserver(updateSize)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const arrowWidth = stageSize.width < 640 ? 44 : 72
+  const gap = stageSize.width < 640 ? 14 : 20
+  const gridPadding = 16
+  const availW = Math.max(220, stageSize.width - arrowWidth * 2 - gridPadding * 2)
+  const availH = Math.max(240, stageSize.height - gridPadding * 2)
+
+  // Dynamically pick columns (1..5) and rows (1..2) so deck boxes scale across screen sizes
+  const maxColsByWidth = Math.max(1, Math.min(5, Math.floor((availW + gap) / (165 + gap))))
+  const rows = availH >= 500 ? 2 : 1
+  const maxCardWFromHeight = Math.floor(((availH - (rows - 1) * gap) / rows) * (180 / 260))
+  const maxCardWFromWidth = Math.floor((availW - (maxColsByWidth - 1) * gap) / maxColsByWidth)
+  const cardWidth = Math.max(140, Math.min(235, maxCardWFromWidth, maxCardWFromHeight))
+  const cols = Math.max(
+    1,
+    Math.min(5, Math.floor((availW + gap) / (cardWidth + gap)))
+  )
+  const itemsPerPage = cols * rows
+  const gridWidth = cols * cardWidth + (cols - 1) * gap
 
   const filteredDecks = decks.filter(
     (d) =>
@@ -36,11 +110,7 @@ export default function Home({
   )
 
   const totalPages = Math.max(1, Math.ceil(filteredDecks.length / itemsPerPage))
-
-  if (currentPage >= totalPages && totalPages > 0) {
-    setCurrentPage(totalPages - 1)
-    savedCurrentPage = totalPages - 1
-  }
+  const safePage = Math.min(currentPage, totalPages - 1)
 
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value
@@ -50,13 +120,14 @@ export default function Home({
     savedCurrentPage = 0
   }
 
-  const startIndex = currentPage * itemsPerPage
+  const startIndex = safePage * itemsPerPage
   const visibleDecks = filteredDecks.slice(startIndex, startIndex + itemsPerPage)
 
   const changePage = (dir: 'next' | 'prev') => {
     setAnimDir(dir)
     setCurrentPage((p) => {
-      const newP = dir === 'next' ? p + 1 : p - 1
+      const clamped = Math.min(p, totalPages - 1)
+      const newP = dir === 'next' ? Math.min(totalPages - 1, clamped + 1) : Math.max(0, clamped - 1)
       savedCurrentPage = newP
       return newP
     })
@@ -66,44 +137,14 @@ export default function Home({
     const now = Date.now()
     if (now - lastScrollTime.current < 400) return
 
-    if (e.deltaY > 0 && currentPage < totalPages - 1) {
+    if (e.deltaY > 0 && safePage < totalPages - 1) {
       lastScrollTime.current = now
       changePage('next')
-    } else if (e.deltaY < 0 && currentPage > 0) {
+    } else if (e.deltaY < 0 && safePage > 0) {
       lastScrollTime.current = now
       changePage('prev')
     }
   }
-
-  const ArrowButton = ({
-    direction,
-    onClick,
-    isHidden
-  }: {
-    direction: 'prev' | 'next'
-    onClick: () => void
-    isHidden: boolean
-  }) => (
-    <button
-      onClick={onClick}
-      style={{
-        background: 'transparent',
-        border: 'none',
-        color: theme.text,
-        fontSize: '60px',
-        cursor: 'pointer',
-        padding: '20px',
-        transition: 'transform 0.2s',
-        willChange: 'transform',
-        transform: 'translateZ(0)',
-        visibility: isHidden ? 'hidden' : 'visible'
-      }}
-      onMouseEnter={(e) => !isHidden && (e.currentTarget.style.transform = 'scale(1.2)')}
-      onMouseLeave={(e) => !isHidden && (e.currentTarget.style.transform = 'scale(1)')}
-    >
-      {direction === 'prev' ? '◀' : '▶'}
-    </button>
-  )
 
   const animationStyles = `
     @keyframes slideInFromRight { 0% { opacity: 0; transform: translate3d(50px, 0, 0); } 100% { opacity: 1; transform: translate3d(0, 0, 0); } }
@@ -114,9 +155,10 @@ export default function Home({
     <div
       onWheel={handleWheel}
       style={{
-        height: '100vh',
-        width: '100vw',
-        padding: '30px',
+        flex: 1,
+        minHeight: 0,
+        width: '100%',
+        padding: 'clamp(16px, 2.5vw, 30px)',
         boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
@@ -130,19 +172,24 @@ export default function Home({
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
-          marginBottom: '30px'
+          flexWrap: 'wrap',
+          gap: '15px',
+          marginBottom: '16px',
+          flexShrink: 0
         }}
       >
-        <h1 style={{ margin: 0, color: theme.text }}>My Collection</h1>
+        <h1 style={{ margin: 0, color: theme.text, fontSize: 'clamp(22px, 2.5vw, 32px)' }}>
+          My Collection
+        </h1>
 
-        <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
           <input
             placeholder="Search by name or tag..."
             value={searchFilter}
             onChange={handleSearchChange}
             style={{
               padding: '10px 15px',
-              width: '250px',
+              width: 'clamp(180px, 22vw, 260px)',
               borderRadius: '5px',
               border: `1px solid ${theme.border}`,
               backgroundColor: theme.inputBg,
@@ -159,7 +206,8 @@ export default function Home({
               border: 'none',
               borderRadius: '5px',
               cursor: 'pointer',
-              fontWeight: 'bold'
+              fontWeight: 'bold',
+              whiteSpace: 'nowrap'
             }}
           >
             + Create Deck
@@ -179,7 +227,8 @@ export default function Home({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              transition: 'background 0.2s'
+              transition: 'background 0.2s',
+              flexShrink: 0
             }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = theme.elementHover)}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = theme.element)}
@@ -189,21 +238,34 @@ export default function Home({
         </div>
       </div>
 
-      <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      <div
+        ref={stageRef}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden'
+        }}
+      >
         <ArrowButton
           direction="prev"
           onClick={() => changePage('prev')}
-          isHidden={currentPage === 0}
+          isHidden={safePage === 0}
+          arrowWidth={arrowWidth}
+          fontSize={stageSize.width < 640 ? '32px' : '48px'}
+          color={theme.text}
         />
 
         <div
-          key={currentPage}
+          key={safePage}
           style={{
-            width: '1020px',
-            height: '560px',
+            width: `${gridWidth + gridPadding * 2}px`,
+            maxWidth: '100%',
             display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'flex-start',
+            alignItems: 'center',
+            justifyContent: 'center',
             willChange: 'transform, opacity',
             animation:
               animDir === 'next'
@@ -216,11 +278,12 @@ export default function Home({
           {visibleDecks.length > 0 ? (
             <div
               style={{
+                width: '100%',
                 display: 'grid',
-                gridTemplateColumns: 'repeat(5, 1fr)',
-                gridAutoRows: 'max-content',
-                gap: '20px',
-                padding: '10px'
+                gridTemplateColumns: `repeat(${cols}, ${cardWidth}px)`,
+                justifyContent: 'center',
+                gap: `${gap}px`,
+                padding: `${gridPadding / 2}px`
               }}
             >
               {visibleDecks.map((deck) => (
@@ -240,7 +303,7 @@ export default function Home({
                 textAlign: 'center',
                 color: theme.subText,
                 fontSize: '20px',
-                marginTop: '100px'
+                padding: '40px 0'
               }}
             >
               No decks found.
@@ -251,7 +314,10 @@ export default function Home({
         <ArrowButton
           direction="next"
           onClick={() => changePage('next')}
-          isHidden={currentPage >= totalPages - 1}
+          isHidden={safePage >= totalPages - 1}
+          arrowWidth={arrowWidth}
+          fontSize={stageSize.width < 640 ? '32px' : '48px'}
+          color={theme.text}
         />
       </div>
 
@@ -260,10 +326,11 @@ export default function Home({
           textAlign: 'center',
           color: theme.subText,
           fontSize: '14px',
-          paddingBottom: '10px'
+          paddingTop: '8px',
+          flexShrink: 0
         }}
       >
-        Page {currentPage + 1} of {totalPages}
+        Page {safePage + 1} of {totalPages}
       </div>
     </div>
   )

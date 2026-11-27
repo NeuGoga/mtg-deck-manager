@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { Deck, CardData, HydratedCard } from '../types'
 import DeckHeader from './DeckHeader'
 import DeckToolbar from './DeckToolbar'
@@ -14,6 +14,25 @@ interface DeckBuilderProps {
   onDeleteDeck: (id: number) => void
 }
 
+function uint8ToBase64(bytes: Uint8Array): string {
+  let binary = ''
+  const chunkSize = 0x8000
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize))
+  }
+  return btoa(binary)
+}
+
+function base64ToUint8(base64: string): Uint8Array {
+  const normalized = base64.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/')
+  const binary = atob(normalized)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i)
+  }
+  return bytes
+}
+
 export default function DeckBuilder({
   activeDeck,
   updateActiveDeck,
@@ -25,10 +44,11 @@ export default function DeckBuilder({
   const [searchQuery, setSearchQuery] = useState('')
   const [sortMethod, setSortMethod] = useState('cmc_low')
   const [viewMode, setViewMode] = useState('stacks')
-  const [groupMethod, setGroupMethod] = useState('section')
+  const [groupMethod, setGroupMethod] = useState('type')
 
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [showCardSearchModal, setShowCardSearchModal] = useState(false)
   const [toastMessage, setToastMessage] = useState<string | null>(null)
 
   const [_hoveredCard, setHoveredCard] = useState<HydratedCard | null>(null)
@@ -38,11 +58,32 @@ export default function DeckBuilder({
   const [isImporting, setIsImporting] = useState(false)
   const [importErrors, setImportErrors] = useState<string[]>([])
 
+  const [scryfallQuery, setScryfallQuery] = useState('')
+  const [scryfallResults, setScryfallResults] = useState<any[]>([])
+  const [isSearchingScryfall, setIsSearchingScryfall] = useState(false)
+  const [searchTargetSection, setSearchTargetSection] = useState(
+    activeDeck.sections[0] || 'Mainboard'
+  )
+  const effectiveSearchSection = activeDeck.sections.includes(searchTargetSection)
+    ? searchTargetSection
+    : activeDeck.sections[0] || 'Mainboard'
+
+  const attemptedHydrateIds = useRef<Set<string>>(new Set())
+
   useEffect(() => {
     const fetchMissing = async () => {
-      const missingIds = activeDeck.cards.filter((c) => !cardMap[c.id]).map((c) => c.id)
-      if (missingIds.length > 0) {
-        const newCardData = await (window as any).api.hydrateCards(missingIds)
+      const missingIds = Array.from(
+        new Set(
+          activeDeck.cards
+            .filter((c) => !cardMap[c.id] && !attemptedHydrateIds.current.has(c.id))
+            .map((c) => c.id)
+        )
+      )
+      if (missingIds.length === 0) return
+
+      missingIds.forEach((id) => attemptedHydrateIds.current.add(id))
+      const newCardData = await (window as any).api.hydrateCards(missingIds)
+      if (newCardData && Object.keys(newCardData).length > 0) {
         setCardMap((prev) => ({ ...prev, ...newCardData }))
       }
     }
@@ -64,20 +105,38 @@ export default function DeckBuilder({
     setTimeout(() => setToastMessage(null), 2500)
   }
 
-  const decodeAndDecompress = async (base64: string) => {
-    try {
-      const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))
-      return await new Response(stream).text()
-    } catch (e) {
+  const decodeAndDecompress = async (base64: string): Promise<string> => {
+    const bytes = base64ToUint8(base64)
+    for (const algo of ['deflate-raw', 'gzip', 'deflate'] as const) {
       try {
-        const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
-        const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))
-        return await new Response(stream).text()
-      } catch (e2) {
-        return decodeURIComponent(atob(base64))
+        const stream = new Blob([bytes as BlobPart])
+          .stream()
+          .pipeThrough(new DecompressionStream(algo))
+        const text = await new Response(stream).text()
+        if (text) return text
+      } catch {
+        // Try next compression format
       }
     }
+    try {
+      const plain = new TextDecoder().decode(bytes)
+      try {
+        return decodeURIComponent(plain)
+      } catch {
+        return plain
+      }
+    } catch {
+      return base64
+    }
+  }
+
+  const looksLikeDeckCode = (text: string): boolean => {
+    const compact = text.replace(/\s+/g, '')
+    return (
+      !text.includes(' ') &&
+      compact.length >= 8 &&
+      /^[A-Za-z0-9+/=_-]+$/.test(compact)
+    )
   }
 
   const handleImport = async () => {
@@ -87,65 +146,110 @@ export default function DeckBuilder({
     setIsImporting(true)
     setImportErrors([])
 
-    if (!parsedText.includes(' ') && parsedText.length > 10) {
-      parsedText = await decodeAndDecompress(parsedText)
+    if (looksLikeDeckCode(parsedText)) {
+      try {
+        parsedText = await decodeAndDecompress(parsedText)
+      } catch (err) {
+        console.error('Failed to decode deck code:', err)
+      }
     }
 
-    let lines = parsedText.split('\n')
-    if (parsedText.includes('|') && !parsedText.includes('\n')) {
-      lines = parsedText.split('|').filter(Boolean)
-    }
+    const lines = parsedText.split(/\r?\n/)
 
-    const newCards = [...activeDeck.cards]
+    const newCards = activeDeck.cards.map((c) => ({ ...c }))
     const newSections = new Set(activeDeck.sections)
     const failedCards: string[] = []
 
     let currentSection = activeDeck.sections[0] || 'Mainboard'
     newSections.add(currentSection)
 
+    const addCardToDeck = (cardData: CardData, quantity: number, targetSection: string) => {
+      setCardMap((prev) => ({ ...prev, [cardData.name]: cardData }))
+      newSections.add(targetSection)
+      const existing = newCards.findIndex(
+        (c) => c.id === cardData.name && c.section === targetSection
+      )
+      if (existing !== -1) {
+        newCards[existing] = {
+          ...newCards[existing],
+          quantity: newCards[existing].quantity + quantity
+        }
+      } else {
+        newCards.push({ id: cardData.name, quantity, section: targetSection })
+      }
+    }
+
+    let importedTotal = 0
+
     for (const line of lines) {
       const trimmed = line.trim()
       if (!trimmed) continue
 
-      const match = trimmed.match(/^(\d+)[xX]?\s+(.+)$/)
+      // 1) New pipe-delimited code format: qty|section|cardName
+      const newCodeMatch = trimmed.match(/^(\d+)\|([^|]+)\|(.+)$/)
+      // 2) Legacy pipe-delimited code format: qtySection|cardName (e.g. 4Mainboard|Lightning Bolt)
+      const legacyCodeMatch = !newCodeMatch ? trimmed.match(/^(\d+)([^|\s][^|]*)\|(.+)$/) : null
+      // 3) Standard decklist line: 4 Card Name or 4x Card Name
+      const standardMatch =
+        !newCodeMatch && !legacyCodeMatch ? trimmed.match(/^(\d+)[xX]?\s+(.+)$/) : null
 
-      if (match) {
-        const quantity = parseInt(match[1])
-        const cardName = match[2].trim()
+      if (newCodeMatch || legacyCodeMatch) {
+        const match = (newCodeMatch || legacyCodeMatch)!
+        const quantity = parseInt(match[1], 10)
+        const targetSection = match[2].trim()
+        const cardName = match[3].trim()
+
+        if (!quantity || !cardName) continue
 
         const result = await (window as any).api.getCardData(cardName)
-
         if (result.success) {
-          const cardData = result.data as CardData
-          setCardMap((prev) => ({ ...prev, [cardData.name]: cardData }))
-
-          const existing = newCards.findIndex(
-            (c) => c.id === cardData.name && c.section === currentSection
-          )
-          if (existing !== -1) {
-            newCards[existing].quantity += quantity
-          } else {
-            newCards.push({ id: cardData.name, quantity, section: currentSection })
-          }
+          addCardToDeck(result.data as CardData, quantity, targetSection)
+          importedTotal += quantity
         } else {
           console.error(`Import failed for [${cardName}]: ${result.error}`)
           failedCards.push(cardName)
         }
+      } else if (standardMatch) {
+        const quantity = parseInt(standardMatch[1], 10)
+        const rawName = standardMatch[2].trim()
+        // Strip optional Arena/Moxfield trailing set/collector suffix like " (MH2) 123"
+        const cleanedName = rawName.replace(/\s+\([A-Z0-9]{2,6}\)(?:\s+\d+[a-z]?)?$/i, '').trim()
+
+        let result = await (window as any).api.getCardData(rawName)
+        if (!result.success && cleanedName && cleanedName !== rawName) {
+          result = await (window as any).api.getCardData(cleanedName)
+        }
+
+        if (result.success) {
+          addCardToDeck(result.data as CardData, quantity, currentSection)
+          importedTotal += quantity
+        } else {
+          console.error(`Import failed for [${rawName}]: ${result.error}`)
+          failedCards.push(rawName)
+        }
       } else {
-        currentSection = trimmed
-        newSections.add(currentSection)
+        const sectionName = trimmed.replace(/^\/\/\s*/, '').replace(/:$/, '').trim()
+        if (sectionName) {
+          currentSection = sectionName
+          newSections.add(currentSection)
+        }
       }
     }
 
     if (failedCards.length > 0) setImportErrors(failedCards)
 
     updateActiveDeck({ cards: newCards, sections: Array.from(newSections) })
-    setImportText('')
     setIsImporting(false)
+
+    if (failedCards.length === 0) {
+      setImportText('')
+      setShowImportModal(false)
+      if (importedTotal > 0) showToast(`Imported ${importedTotal} card(s)!`)
+    }
   }
 
   const handleExportList = async () => {
-    let lines: string[] = []
+    const lines: string[] = []
     activeDeck.sections.forEach((section) => {
       const sectionCards = hydratedCards.filter((c) => c.section === section)
       if (sectionCards.length === 0) return
@@ -158,13 +262,14 @@ export default function DeckBuilder({
   }
 
   const handleExportCode = async () => {
-    const stream = new Blob([
-      activeDeck.cards.map((c) => `${c.quantity}${c.section}|${c.id}`).join('\n')
-    ])
-      .stream()
-      .pipeThrough(new CompressionStream('deflate-raw'))
+    if (activeDeck.cards.length === 0) {
+      showToast('Deck is empty!')
+      return
+    }
+    const payload = activeDeck.cards.map((c) => `${c.quantity}|${c.section}|${c.id}`).join('\n')
+    const stream = new Blob([payload]).stream().pipeThrough(new CompressionStream('deflate-raw'))
     const buffer = await new Response(stream).arrayBuffer()
-    await navigator.clipboard.writeText(btoa(String.fromCharCode(...new Uint8Array(buffer))))
+    await navigator.clipboard.writeText(uint8ToBase64(new Uint8Array(buffer)))
     showToast('Deck Code copied!')
   }
 
@@ -172,13 +277,56 @@ export default function DeckBuilder({
     setIsRefreshing(true)
     const uniqueIds = Array.from(new Set(activeDeck.cards.map((c) => c.id)))
     for (const id of uniqueIds) {
-      const cardName = cardMap[id]?.name
+      const cardName = cardMap[id]?.name || id
       if (!cardName) continue
       const result = await (window as any).api.getCardData(cardName, true)
       if (result.success) setCardMap((prev) => ({ ...prev, [id]: result.data }))
     }
     setIsRefreshing(false)
     showToast('Prices updated!')
+  }
+
+  const handleScryfallSearch = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault()
+    const q = scryfallQuery.trim()
+    if (!q) return
+    setIsSearchingScryfall(true)
+    try {
+      const res = await fetch(
+        `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&order=name`
+      )
+      if (!res.ok) {
+        setScryfallResults([])
+      } else {
+        const json = await res.json()
+        setScryfallResults((json.data || []).slice(0, 12))
+      }
+    } catch {
+      setScryfallResults([])
+    } finally {
+      setIsSearchingScryfall(false)
+    }
+  }
+
+  const handleAddSearchedCard = async (cardName: string) => {
+    const result = await (window as any).api.getCardData(cardName)
+    if (!result.success) {
+      showToast('Failed to add card')
+      return
+    }
+    const cardData = result.data as CardData
+    setCardMap((prev) => ({ ...prev, [cardData.name]: cardData }))
+    const newCards = activeDeck.cards.map((c) => ({ ...c }))
+    const existing = newCards.findIndex(
+      (c) => c.id === cardData.name && c.section === effectiveSearchSection
+    )
+    if (existing !== -1) {
+      newCards[existing] = { ...newCards[existing], quantity: newCards[existing].quantity + 1 }
+    } else {
+      newCards.push({ id: cardData.name, quantity: 1, section: effectiveSearchSection })
+    }
+    updateActiveDeck({ cards: newCards })
+    showToast(`Added ${cardData.name} to ${effectiveSearchSection}`)
   }
 
   const setExactQuantity = (cardId: string, section: string, amount: number) => {
@@ -189,8 +337,9 @@ export default function DeckBuilder({
         c.id === cardId && c.section === section ? { ...c, quantity: amount } : c
       )
     updateActiveDeck({ cards: newCards })
-    if (selectedCard)
-      setSelectedCard(hydratedCards.find((c) => c.id === cardId && c.section === section) || null)
+    if (selectedCard && selectedCard.id === cardId && selectedCard.section === section) {
+      setSelectedCard(amount <= 0 ? null : { ...selectedCard, quantity: amount })
+    }
   }
 
   const moveCardSection = (
@@ -200,12 +349,16 @@ export default function DeckBuilder({
     amount: number
   ) => {
     if (oldSection === newSection) return
-    const newCards = [...activeDeck.cards]
+    const newCards = activeDeck.cards.map((c) => ({ ...c }))
     const sourceIndex = newCards.findIndex((c) => c.id === cardId && c.section === oldSection)
     if (sourceIndex > -1) newCards.splice(sourceIndex, 1)
 
     const targetIndex = newCards.findIndex((c) => c.id === cardId && c.section === newSection)
-    if (targetIndex > -1) newCards[targetIndex].quantity += amount
+    if (targetIndex > -1)
+      newCards[targetIndex] = {
+        ...newCards[targetIndex],
+        quantity: newCards[targetIndex].quantity + amount
+      }
     else newCards.push({ id: cardId, quantity: amount, section: newSection })
 
     updateActiveDeck({ cards: newCards })
@@ -215,8 +368,9 @@ export default function DeckBuilder({
   return (
     <div
       style={{
-        height: '100vh',
-        width: '100vw',
+        flex: 1,
+        minHeight: 0,
+        width: '100%',
         backgroundColor: t.bg,
         display: 'flex',
         flexDirection: 'column',
@@ -266,7 +420,7 @@ export default function DeckBuilder({
           maxWidth: '1400px',
           width: '100%',
           margin: '0 auto',
-          padding: '30px',
+          padding: 'clamp(14px, 2.5vw, 30px)',
           display: 'flex',
           flexDirection: 'column',
           gap: '20px'
@@ -312,6 +466,7 @@ export default function DeckBuilder({
             groupMethod={groupMethod}
             setGroupMethod={setGroupMethod}
             onImportClick={() => setShowImportModal(true)}
+            onCardSearchClick={() => setShowCardSearchModal(true)}
           />
         </div>
 
@@ -336,6 +491,7 @@ export default function DeckBuilder({
             theme={t}
           />
         </div>
+
         <div
           style={{
             borderRadius: '6px',
@@ -350,6 +506,7 @@ export default function DeckBuilder({
 
       {showImportModal && (
         <div
+          onClick={() => setShowImportModal(false)}
           style={{
             position: 'fixed',
             top: 0,
@@ -360,15 +517,17 @@ export default function DeckBuilder({
             zIndex: 1000,
             display: 'flex',
             justifyContent: 'center',
-            alignItems: 'center'
+            alignItems: 'center',
+            padding: '16px'
           }}
         >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
               backgroundColor: t.panel,
               padding: '25px',
               borderRadius: '10px',
-              width: '500px',
+              width: 'min(520px, 100%)',
               border: `1px solid ${t.border}`,
               boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
             }}
@@ -397,7 +556,8 @@ export default function DeckBuilder({
             </div>
 
             <p style={{ color: t.subText, fontSize: '13px', marginBottom: '15px' }}>
-              Paste your decklist here. Use names for sections (e.g., "Mainboard", "Creatures").
+              Paste a decklist or an exported Deck Code below. Use names for sections (e.g.,
+              &quot;Mainboard&quot;, &quot;Sideboard&quot;).
             </p>
 
             <textarea
@@ -443,7 +603,9 @@ export default function DeckBuilder({
                   padding: '15px',
                   backgroundColor: 'rgba(220, 53, 69, 0.1)',
                   border: `1px solid ${t.danger}`,
-                  borderRadius: '5px'
+                  borderRadius: '5px',
+                  maxHeight: '150px',
+                  overflowY: 'auto'
                 }}
               >
                 <strong style={{ color: t.danger, fontSize: '13px' }}>
@@ -463,6 +625,201 @@ export default function DeckBuilder({
                 </ul>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {showCardSearchModal && (
+        <div
+          onClick={() => setShowCardSearchModal(false)}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '100%',
+            backgroundColor: 'rgba(0,0,0,0.7)',
+            zIndex: 1000,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              backgroundColor: t.panel,
+              padding: '24px',
+              borderRadius: '10px',
+              width: 'min(760px, 100%)',
+              maxHeight: '85vh',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '15px',
+              border: `1px solid ${t.border}`,
+              boxShadow: '0 10px 30px rgba(0,0,0,0.5)'
+            }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <h2 style={{ margin: 0, color: t.text }}>Card Search</h2>
+              <button
+                onClick={() => setShowCardSearchModal(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: t.subText,
+                  cursor: 'pointer',
+                  fontSize: '20px'
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleScryfallSearch}
+              style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}
+            >
+              <input
+                value={scryfallQuery}
+                onChange={(e) => setScryfallQuery(e.target.value)}
+                placeholder="Search Scryfall (e.g. Lightning Bolt, t:creature cmc<=2)..."
+                style={{
+                  flex: '1 1 240px',
+                  padding: '10px 12px',
+                  borderRadius: '5px',
+                  border: `1px solid ${t.border}`,
+                  backgroundColor: t.inputBg,
+                  color: t.text,
+                  outline: 'none'
+                }}
+              />
+              <select
+                value={effectiveSearchSection}
+                onChange={(e) => setSearchTargetSection(e.target.value)}
+                style={{
+                  padding: '10px',
+                  borderRadius: '5px',
+                  border: `1px solid ${t.border}`,
+                  backgroundColor: t.inputBg,
+                  color: t.text,
+                  outline: 'none'
+                }}
+              >
+                {activeDeck.sections.map((s) => (
+                  <option key={s} value={s}>
+                    Add to: {s}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                disabled={isSearchingScryfall}
+                style={{
+                  padding: '10px 18px',
+                  backgroundColor: '#e67e22',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '5px',
+                  fontWeight: 'bold',
+                  cursor: 'pointer'
+                }}
+              >
+                {isSearchingScryfall ? 'Searching...' : 'Search'}
+              </button>
+            </form>
+
+            <div
+              style={{
+                flex: 1,
+                overflowY: 'auto',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                gap: '12px',
+                paddingRight: '4px'
+              }}
+            >
+              {scryfallResults.map((card) => {
+                const img =
+                  card.image_uris?.normal || card.card_faces?.[0]?.image_uris?.normal || ''
+                return (
+                  <div
+                    key={card.id}
+                    style={{
+                      backgroundColor: t.element,
+                      border: `1px solid ${t.border}`,
+                      borderRadius: '8px',
+                      padding: '8px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}
+                  >
+                    {img && (
+                      <img
+                        src={img}
+                        alt={card.name}
+                        style={{
+                          width: '100%',
+                          aspectRatio: '488 / 680',
+                          objectFit: 'cover',
+                          borderRadius: '8px'
+                        }}
+                      />
+                    )}
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        color: t.text,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                      }}
+                      title={card.name}
+                    >
+                      {card.name}
+                    </div>
+                    <button
+                      onClick={() => handleAddSearchedCard(card.name)}
+                      style={{
+                        padding: '6px 10px',
+                        backgroundColor: t.success,
+                        color: 'white',
+                        border: 'none',
+                        borderRadius: '4px',
+                        fontWeight: 'bold',
+                        fontSize: '12px',
+                        cursor: 'pointer',
+                        marginTop: 'auto'
+                      }}
+                    >
+                      + Add Card
+                    </button>
+                  </div>
+                )
+              })}
+              {!isSearchingScryfall && scryfallResults.length === 0 && (
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    textAlign: 'center',
+                    color: t.subText,
+                    padding: '30px 10px',
+                    fontSize: '14px'
+                  }}
+                >
+                  Enter a card name or Scryfall query to search and add cards directly to your deck.
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -10,6 +10,11 @@ export interface CardData {
   imageUrl: string
   colors?: string[]
   produced_mana?: string[]
+  color_identity?: string[]
+  rarity?: string
+  power?: string
+  toughness?: string
+  oracle_text?: string
 }
 
 export interface DeckCardRef {

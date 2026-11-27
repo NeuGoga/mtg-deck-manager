@@ -106,13 +106,23 @@ app.whenReady().then(() => {
         prices: scryfallData.prices,
         legalities: scryfallData.legalities,
         imageUrl:
-          scryfallData.image_uris?.normal || scryfallData.card_faces?.[0]?.image_uris?.normal
+          scryfallData.image_uris?.normal || scryfallData.card_faces?.[0]?.image_uris?.normal,
+        colors: scryfallData.colors || scryfallData.card_faces?.[0]?.colors || [],
+        produced_mana: scryfallData.produced_mana || [],
+        color_identity: scryfallData.color_identity || [],
+        rarity: scryfallData.rarity || 'common',
+        power: scryfallData.power || scryfallData.card_faces?.[0]?.power,
+        toughness: scryfallData.toughness || scryfallData.card_faces?.[0]?.toughness,
+        oracle_text:
+          scryfallData.oracle_text ||
+          scryfallData.card_faces?.map((f: any) => f.oracle_text).filter(Boolean).join('\n') ||
+          ''
       }
 
       db[scryfallData.name] = cardToSave
       fs.writeFileSync(cardsDbPath, JSON.stringify(db, null, 2))
 
-      await delay(510)
+      await delay(100)
 
       return { success: true, data: cardToSave }
     } catch (error: any) {

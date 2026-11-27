@@ -9,6 +9,7 @@ interface DeckToolbarProps {
   groupMethod: string
   setGroupMethod: (val: string) => void
   onImportClick: () => void
+  onCardSearchClick: () => void
 }
 
 export default function DeckToolbar({
@@ -21,7 +22,8 @@ export default function DeckToolbar({
   setViewMode,
   groupMethod,
   setGroupMethod,
-  onImportClick
+  onImportClick,
+  onCardSearchClick
 }: DeckToolbarProps) {
   return (
     <div
@@ -34,8 +36,9 @@ export default function DeckToolbar({
         gap: '15px'
       }}
     >
-      <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
         <button
+          onClick={onCardSearchClick}
           style={{
             height: '34px',
             padding: '0 16px',
@@ -72,7 +75,7 @@ export default function DeckToolbar({
         </button>
       </div>
 
-      <div style={{ display: 'flex', gap: '15px', alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
           <span style={{ fontSize: '11px', color: t.subText, fontWeight: 'bold' }}>View as</span>
           <select
@@ -142,7 +145,15 @@ export default function DeckToolbar({
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '4px',
+          flex: '1 1 200px',
+          maxWidth: '280px'
+        }}
+      >
         <span style={{ fontSize: '11px', color: t.subText, fontWeight: 'bold' }}>Local filter</span>
         <input
           placeholder="Filter deck (eg: Sol Ring)"
@@ -155,7 +166,7 @@ export default function DeckToolbar({
             color: t.text,
             border: `1px solid ${t.border}`,
             borderRadius: '4px',
-            width: '220px',
+            width: '100%',
             outline: 'none',
             boxSizing: 'border-box'
           }}

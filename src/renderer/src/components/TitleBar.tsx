@@ -1,11 +1,12 @@
 export default function TitleBar({ theme }: { theme: any }) {
   const isMac = navigator.userAgent.toLowerCase().includes('mac')
+  const isElectron = Boolean((window as any).electron)
 
   return (
     <div
       style={
         {
-          height: '25px',
+          height: '28px',
           width: '100%',
           backgroundColor: theme.panel,
           borderBottom: `1px solid ${theme.border}`,
@@ -19,12 +20,12 @@ export default function TitleBar({ theme }: { theme: any }) {
       }
     >
       <div style={{ display: 'flex', alignItems: 'center', paddingLeft: '15px', gap: '10px' }}>
-        <span style={{ fontSize: '14px', fontWeight: 'bold', color: theme.subText }}>
+        <span style={{ fontSize: '13px', fontWeight: 'bold', color: theme.subText }}>
           MTG Deck Manager
         </span>
       </div>
 
-      {!isMac && (
+      {isElectron && !isMac && (
         <div style={{ display: 'flex', height: '100%', WebkitAppRegion: 'no-drag' } as any}>
           <button
             onClick={() => (window as any).api.minimizeWindow()}

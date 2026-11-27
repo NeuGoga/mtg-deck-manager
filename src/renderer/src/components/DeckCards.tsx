@@ -26,7 +26,7 @@ const QuantityInput = ({ quantity, onChange, theme, fontSize = '13px', width = '
       value={val}
       onChange={(e) => setVal(e.target.value)}
       onBlur={() => {
-        const parsed = parseInt(val)
+        const parsed = parseInt(val, 10)
         if (!isNaN(parsed) && parsed >= 0) onChange(parsed)
       }}
       onKeyDown={(e) => {
@@ -53,7 +53,7 @@ const ManaCost = ({ cost }: { cost: string }) => {
   if (!cost) return null
   const symbols = cost.match(/\{[^}]+\}/g) || []
   return (
-    <div style={{ display: 'inline-flex', gap: '2px', alignItems: 'center' }}>
+    <div style={{ display: 'inline-flex', gap: '2px', alignItems: 'center', flexShrink: 0 }}>
       {symbols.map((sym, i) => {
         let bg = '#CCCCCC'
         if (sym.includes('W')) bg = '#F8E7B9'
@@ -91,6 +91,8 @@ const StackedCard = ({
   index,
   isLast,
   isSectionGroup,
+  collapsedHeight,
+  expandedHeight,
   handleDragStart,
   onCardClick,
   setHoveredCard,
@@ -118,8 +120,6 @@ const StackedCard = ({
     }
   }, [cardId, card.imageUrl, localImage])
 
-  const collapsedHeight = 46
-  const expandedHeight = 380
   const isExpanded = isHovered || isLast
 
   const handleMouseEnter = () => {
@@ -146,8 +146,9 @@ const StackedCard = ({
         position: 'relative',
         width: '100%',
         height: isExpanded ? `${expandedHeight}px` : `${collapsedHeight}px`,
-        marginBottom: isExpanded ? '28px' : '0px',
-        transition: 'height 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), margin-bottom 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
+        marginBottom: isExpanded ? '30px' : '0px',
+        transition:
+          'height 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), margin-bottom 0.2s cubic-bezier(0.2, 0.8, 0.2, 1)',
         willChange: 'height, margin-bottom',
         transform: 'translateZ(0)',
         overflow: 'visible',
@@ -300,10 +301,36 @@ export default function DeckCards({
   theme: t
 }: DeckCardsProps) {
   const [newSectionName, setNewSectionName] = useState('')
+  const [containerWidth, setContainerWidth] = useState(1200)
+  const containerRef = useRef<HTMLDivElement>(null)
   const isSectionGroup = groupMethod === 'section'
 
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+    const updateWidth = () => {
+      if (el.clientWidth > 0) setContainerWidth(el.clientWidth)
+    }
+    updateWidth()
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const padding = 20
+  const gap = 20
+  const numCols =
+    containerWidth < 560 ? 1 : containerWidth < 840 ? 2 : containerWidth < 1100 ? 3 : 4
+  const colWidth = Math.max(
+    180,
+    (containerWidth - padding * 2 - gap * (numCols - 1)) / numCols
+  )
+  // Scryfall normal card images are 488x680 (~63:88). Compute exact full card height so cards never clip.
+  const expandedHeight = Math.round(colWidth * (680 / 488))
+  const collapsedHeight = Math.max(38, Math.round(colWidth * 0.15))
+
   const groups = useMemo(() => {
-    let filtered = hydratedCards
+    let filtered = [...hydratedCards]
     if (searchQuery.trim())
       filtered = filtered.filter((c) => c.name.toLowerCase().includes(searchQuery.toLowerCase()))
 
@@ -349,7 +376,11 @@ export default function DeckCards({
         cmcMap[key].push(c)
       })
       return Object.keys(cmcMap)
-        .sort()
+        .sort((a, b) => {
+          if (a === '6+') return 1
+          if (b === '6+') return -1
+          return parseInt(a, 10) - parseInt(b, 10)
+        })
         .map((k) => ({ name: `Mana Value: ${k}`, cards: cmcMap[k] }))
     }
     return []
@@ -403,15 +434,15 @@ export default function DeckCards({
     updateActiveDeck({ cards: newCards })
   }
 
-  const columns: Array<typeof groups> = [[], [], [], []]
-  const columnHeights = [0, 0, 0, 0]
+  const columns: Array<typeof groups> = Array.from({ length: numCols }, () => [])
+  const columnHeights = Array(numCols).fill(0)
 
   groups.forEach((group) => {
     const numUnique = group.cards.length
     let heightEstimate = 60
     if (numUnique > 0) {
       if (viewMode === 'stacks') {
-        heightEstimate += (numUnique - 1) * 42 + 364 + 34
+        heightEstimate += (numUnique - 1) * (collapsedHeight - 4) + expandedHeight + 34
       } else {
         heightEstimate += numUnique * 36
       }
@@ -419,7 +450,7 @@ export default function DeckCards({
 
     let shortestIndex = 0
     let minHeight = columnHeights[0]
-    for (let i = 1; i < 4; i++) {
+    for (let i = 1; i < numCols; i++) {
       if (columnHeights[i] < minHeight) {
         minHeight = columnHeights[i]
         shortestIndex = i
@@ -431,7 +462,7 @@ export default function DeckCards({
   })
 
   let shortestForAdd = 0
-  for (let i = 1; i < 4; i++) {
+  for (let i = 1; i < numCols; i++) {
     if (columnHeights[i] < columnHeights[shortestForAdd]) {
       shortestForAdd = i
     }
@@ -439,10 +470,11 @@ export default function DeckCards({
 
   return (
     <div
+      ref={containerRef}
       style={{
         display: 'flex',
-        padding: '20px',
-        gap: '20px',
+        padding: `${padding}px`,
+        gap: `${gap}px`,
         alignItems: 'flex-start',
         width: '100%',
         overflow: 'visible'
@@ -509,6 +541,8 @@ export default function DeckCards({
                         index={index}
                         isLast={index === group.cards.length - 1}
                         isSectionGroup={isSectionGroup}
+                        collapsedHeight={collapsedHeight}
+                        expandedHeight={expandedHeight}
                         handleDragStart={handleDragStart}
                         onCardClick={onCardClick}
                         setHoveredCard={setHoveredCard}
@@ -529,6 +563,7 @@ export default function DeckCards({
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
+                          gap: '8px',
                           padding: '6px 8px',
                           backgroundColor: t.element,
                           borderRadius: '4px',
@@ -536,7 +571,15 @@ export default function DeckCards({
                           cursor: 'pointer'
                         }}
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            flex: 1,
+                            minWidth: 0
+                          }}
+                        >
                           <div
                             style={{
                               display: 'flex',
@@ -544,7 +587,8 @@ export default function DeckCards({
                               background: t.inputBg,
                               border: `1px solid ${t.border}`,
                               borderRadius: '3px',
-                              padding: '1px'
+                              padding: '1px',
+                              flexShrink: 0
                             }}
                             onClick={(e) => e.stopPropagation()}
                           >
@@ -589,7 +633,8 @@ export default function DeckCards({
                               color: t.text,
                               fontSize: '13px',
                               whiteSpace: 'nowrap',
-                              maxWidth: '100px',
+                              flex: 1,
+                              minWidth: 0,
                               overflow: 'hidden',
                               textOverflow: 'ellipsis'
                             }}

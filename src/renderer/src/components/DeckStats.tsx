@@ -16,25 +16,31 @@ const MANA_COLORS = [
   { key: 'C', name: 'Colorless', color: '#cccccc', icon: '◇' }
 ]
 
-function getCombinations(n: number, k: number): number {
-  if (k < 0 || k > n) return 0
-  if (k === 0 || k === n) return 1
+function logCombination(n: number, k: number): number {
+  if (k < 0 || k > n) return -Infinity
+  if (k === 0 || k === n) return 0
   k = Math.min(k, n - k)
-  let c = 1
+  let logRes = 0
   for (let i = 1; i <= k; i++) {
-    c = (c * (n - i + 1)) / i
+    logRes += Math.log(n - i + 1) - Math.log(i)
   }
-  return c
+  return logRes
 }
 
 function hypergeometricAtLeast(N: number, K: number, n: number, x: number): number {
   if (x <= 0) return 1
-  if (K < x || n < x) return 0
-  let probExactly = 0
+  if (K < x || n < x || N <= 0) return 0
+  const clampedDraw = Math.min(n, N)
+  if (clampedDraw < x) return 0
+  const logTotal = logCombination(N, clampedDraw)
+  let probLess = 0
   for (let i = 0; i < x; i++) {
-    probExactly += (getCombinations(K, i) * getCombinations(N - K, n - i)) / getCombinations(N, n)
+    if (i <= K && clampedDraw - i <= N - K) {
+      const logP = logCombination(K, i) + logCombination(N - K, clampedDraw - i) - logTotal
+      probLess += Math.exp(logP)
+    }
   }
-  return 1 - probExactly
+  return Math.max(0, Math.min(1, 1 - probLess))
 }
 
 const getGroupKeys = (c: HydratedCard, criteria: string): string[] => {
@@ -73,10 +79,12 @@ const getGroupKeys = (c: HydratedCard, criteria: string): string[] => {
 const BarChart = ({
   data,
   color,
+  theme: t,
   height = '120px'
 }: {
   data: number[]
   color: string
+  theme: any
   height?: string
 }) => {
   const max = Math.max(...data, 1)
@@ -122,14 +130,21 @@ const BarChart = ({
                 left: '50%',
                 transform: 'translateX(-50%)',
                 fontSize: '10px',
-                color: '#aaa',
+                color: t.subText,
                 opacity: val > 0 ? 1 : 0
               }}
             >
               {val}
             </span>
           </div>
-          <span style={{ fontSize: '11px', color: '#ccc', marginTop: '4px', fontWeight: 'bold' }}>
+          <span
+            style={{
+              fontSize: '11px',
+              color: t.text,
+              marginTop: '4px',
+              fontWeight: 'bold'
+            }}
+          >
             {i === 8 ? '8+' : i}
           </span>
         </div>
@@ -197,7 +212,7 @@ const StatManaCurve = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <BarChart data={curves.overall} color="#f97316" height="140px" />
+      <BarChart data={curves.overall} color="#f97316" theme={t} height="140px" />
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
         <span style={{ fontSize: '13px', fontWeight: 'bold', color: t.text }}>Mana curve by</span>
@@ -225,7 +240,7 @@ const StatManaCurve = ({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
           gap: '15px'
         }}
       >
@@ -237,11 +252,11 @@ const StatManaCurve = ({
                 <div
                   key={mc.key}
                   style={{
-                    backgroundColor: '#1e1e1e',
+                    backgroundColor: t.element,
                     padding: '15px',
                     borderRadius: '6px',
-                    border: '1px solid #333',
-                    opacity: hasCards ? 1 : 0.4
+                    border: `1px solid ${t.border}`,
+                    opacity: hasCards ? 1 : 0.45
                   }}
                 >
                   <div
@@ -253,11 +268,11 @@ const StatManaCurve = ({
                     }}
                   >
                     <span>{mc.icon}</span>
-                    <span style={{ color: '#eee', fontSize: '14px', fontWeight: 'bold' }}>
+                    <span style={{ color: t.text, fontSize: '14px', fontWeight: 'bold' }}>
                       {mc.name} Spells
                     </span>
                   </div>
-                  <BarChart data={data} color={mc.color} height="100px" />
+                  <BarChart data={data} color={mc.color} theme={t} height="100px" />
                 </div>
               )
             })
@@ -267,10 +282,10 @@ const StatManaCurve = ({
                 <div
                   key={key}
                   style={{
-                    backgroundColor: '#1e1e1e',
+                    backgroundColor: t.element,
                     padding: '15px',
                     borderRadius: '6px',
-                    border: '1px solid #333'
+                    border: `1px solid ${t.border}`
                   }}
                 >
                   <div
@@ -281,11 +296,11 @@ const StatManaCurve = ({
                       marginBottom: '10px'
                     }}
                   >
-                    <span style={{ color: '#eee', fontSize: '14px', fontWeight: 'bold' }}>
+                    <span style={{ color: t.text, fontSize: '14px', fontWeight: 'bold' }}>
                       {key}
                     </span>
                   </div>
-                  <BarChart data={curves.grouped[key]} color="#aae0fa" height="100px" />
+                  <BarChart data={curves.grouped[key]} color="#3b82f6" theme={t} height="100px" />
                 </div>
               ))}
       </div>
@@ -293,7 +308,13 @@ const StatManaCurve = ({
   )
 }
 
-const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] }) => {
+const StatColorDevotion = ({
+  mainboardCards,
+  theme: t
+}: {
+  mainboardCards: HydratedCard[]
+  theme: any
+}) => {
   const stats = useMemo(() => {
     const res = {
       pips: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0, total: 0 },
@@ -412,13 +433,14 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
         width: '100%',
         height: '24px',
         gap: '2px',
-        backgroundColor: '#333',
+        backgroundColor: t.element,
+        border: `1px solid ${t.border}`,
         borderRadius: '4px',
         overflow: 'hidden'
       }}
     >
       {total === 0 ? (
-        <div style={{ flex: 1, backgroundColor: '#444' }} />
+        <div style={{ flex: 1, backgroundColor: t.element }} />
       ) : (
         MANA_COLORS.map((mc) => {
           const val = data[mc.key]
@@ -437,7 +459,7 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
               }}
             >
               {pct >= 5 && (
-                <span style={{ fontSize: '11px', color: 'rgba(0,0,0,0.6)', fontWeight: 'bold' }}>
+                <span style={{ fontSize: '11px', color: 'rgba(0,0,0,0.75)', fontWeight: 'bold' }}>
                   {mc.icon}
                 </span>
               )}
@@ -451,13 +473,13 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <div>
-        <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ccc', marginBottom: '4px' }}>
+        <div style={{ fontSize: '12px', fontWeight: 'bold', color: t.subText, marginBottom: '4px' }}>
           Cost
         </div>
         {renderColorBar(stats.pips, stats.pips.total)}
       </div>
       <div>
-        <div style={{ fontSize: '12px', fontWeight: 'bold', color: '#ccc', marginBottom: '4px' }}>
+        <div style={{ fontSize: '12px', fontWeight: 'bold', color: t.subText, marginBottom: '4px' }}>
           Production
         </div>
         {renderColorBar(stats.prod, stats.prod.total)}
@@ -466,7 +488,7 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
           gap: '15px',
           marginTop: '10px'
         }}
@@ -485,10 +507,10 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
             <div
               key={mc.key}
               style={{
-                backgroundColor: '#1e1e1e',
+                backgroundColor: t.element,
                 padding: '20px',
                 borderRadius: '6px',
-                border: '1px solid #333',
+                border: `1px solid ${t.border}`,
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '15px'
@@ -500,7 +522,7 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                 <div
                   style={{
                     fontSize: '12px',
-                    color: '#ccc',
+                    color: t.subText,
                     fontWeight: 'bold',
                     marginBottom: '4px'
                   }}
@@ -512,7 +534,8 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                     style={{
                       flex: 1,
                       height: '20px',
-                      backgroundColor: '#333',
+                      backgroundColor: t.inputBg,
+                      border: `1px solid ${t.border}`,
                       borderRadius: '4px',
                       overflow: 'hidden',
                       position: 'relative'
@@ -522,10 +545,10 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                       style={{ width: `${pipPct}%`, height: '100%', backgroundColor: mc.color }}
                     />
                   </div>
-                  <span style={{ fontSize: '13px', color: '#fff', width: '35px' }}>{pipPct}%</span>
+                  <span style={{ fontSize: '13px', color: t.text, width: '35px' }}>{pipPct}%</span>
                 </div>
                 <div
-                  style={{ fontSize: '11px', color: '#888', textAlign: 'center', marginTop: '4px' }}
+                  style={{ fontSize: '11px', color: t.subText, textAlign: 'center', marginTop: '4px' }}
                 >
                   {stats.pips[mc.key as keyof typeof stats.pips]} pips -{' '}
                   {stats.cardsP[mc.key as keyof typeof stats.cardsP]} cards
@@ -536,7 +559,7 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                 <div
                   style={{
                     fontSize: '12px',
-                    color: '#ccc',
+                    color: t.subText,
                     fontWeight: 'bold',
                     marginBottom: '4px'
                   }}
@@ -548,7 +571,8 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                     style={{
                       flex: 1,
                       height: '20px',
-                      backgroundColor: '#333',
+                      backgroundColor: t.inputBg,
+                      border: `1px solid ${t.border}`,
                       borderRadius: '4px',
                       overflow: 'hidden',
                       position: 'relative'
@@ -558,10 +582,10 @@ const StatColorDevotion = ({ mainboardCards }: { mainboardCards: HydratedCard[] 
                       style={{ width: `${prodPct}%`, height: '100%', backgroundColor: mc.color }}
                     />
                   </div>
-                  <span style={{ fontSize: '13px', color: '#fff', width: '35px' }}>{prodPct}%</span>
+                  <span style={{ fontSize: '13px', color: t.text, width: '35px' }}>{prodPct}%</span>
                 </div>
                 <div
-                  style={{ fontSize: '11px', color: '#888', textAlign: 'center', marginTop: '4px' }}
+                  style={{ fontSize: '11px', color: t.subText, textAlign: 'center', marginTop: '4px' }}
                 >
                   {stats.prod[mc.key as keyof typeof stats.prod]} mana -{' '}
                   {stats.cardsProd[mc.key as keyof typeof stats.cardsProd]} cards
@@ -601,7 +625,7 @@ const StatDrawOdds = ({
       if (groupBy === 'Mana Value') {
         if (a[0] === '8+') return 1
         if (b[0] === '8+') return -1
-        return parseInt(a[0]) - parseInt(b[0])
+        return parseInt(a[0], 10) - parseInt(b[0], 10)
       }
       return a[0].localeCompare(b[0])
     })
@@ -610,10 +634,10 @@ const StatDrawOdds = ({
   return (
     <div
       style={{
-        backgroundColor: '#1e1e1e',
+        backgroundColor: t.element,
         padding: '20px',
         borderRadius: '6px',
-        border: '1px solid #333'
+        border: `1px solid ${t.border}`
       }}
     >
       <div
@@ -623,7 +647,7 @@ const StatDrawOdds = ({
           gap: '10px',
           flexWrap: 'wrap',
           marginBottom: '20px',
-          color: '#eee',
+          color: t.text,
           fontSize: '14px'
         }}
       >
@@ -652,9 +676,9 @@ const StatDrawOdds = ({
           <input
             type="number"
             value={target}
-            onChange={(e) => setTarget(Math.max(1, parseInt(e.target.value) || 1))}
+            onChange={(e) => setTarget(Math.max(1, parseInt(e.target.value, 10) || 1))}
             style={{
-              width: '40px',
+              width: '44px',
               padding: '6px',
               border: 'none',
               backgroundColor: t.inputBg,
@@ -664,11 +688,11 @@ const StatDrawOdds = ({
             }}
           />
           <button
-            onClick={() => setTarget((t) => Math.max(1, t - 1))}
+            onClick={() => setTarget((v) => Math.max(1, v - 1))}
             style={{
               padding: '6px 10px',
-              background: '#333',
-              color: '#f87171',
+              background: t.panel,
+              color: t.danger,
               border: 'none',
               borderLeft: `1px solid ${t.border}`,
               cursor: 'pointer'
@@ -677,11 +701,11 @@ const StatDrawOdds = ({
             -
           </button>
           <button
-            onClick={() => setTarget((t) => t + 1)}
+            onClick={() => setTarget((v) => v + 1)}
             style={{
               padding: '6px 10px',
-              background: '#333',
-              color: '#4ade80',
+              background: t.panel,
+              color: t.success,
               border: 'none',
               borderLeft: `1px solid ${t.border}`,
               cursor: 'pointer'
@@ -722,9 +746,9 @@ const StatDrawOdds = ({
           <input
             type="number"
             value={drawn}
-            onChange={(e) => setDrawn(Math.max(1, parseInt(e.target.value) || 1))}
+            onChange={(e) => setDrawn(Math.max(1, parseInt(e.target.value, 10) || 1))}
             style={{
-              width: '40px',
+              width: '44px',
               padding: '6px',
               border: 'none',
               backgroundColor: t.inputBg,
@@ -737,8 +761,8 @@ const StatDrawOdds = ({
             onClick={() => setDrawn((d) => Math.max(1, d - 1))}
             style={{
               padding: '6px 10px',
-              background: '#333',
-              color: '#f87171',
+              background: t.panel,
+              color: t.danger,
               border: 'none',
               borderLeft: `1px solid ${t.border}`,
               cursor: 'pointer'
@@ -750,8 +774,8 @@ const StatDrawOdds = ({
             onClick={() => setDrawn((d) => d + 1)}
             style={{
               padding: '6px 10px',
-              background: '#333',
-              color: '#4ade80',
+              background: t.panel,
+              color: t.success,
               border: 'none',
               borderLeft: `1px solid ${t.border}`,
               cursor: 'pointer'
@@ -763,9 +787,9 @@ const StatDrawOdds = ({
         <span>card(s)</span>
       </div>
 
-      <table style={{ width: '100%', borderCollapse: 'collapse', color: '#eee', fontSize: '13px' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', color: t.text, fontSize: '13px' }}>
         <thead>
-          <tr style={{ borderBottom: '1px solid #444', textAlign: 'left' }}>
+          <tr style={{ borderBottom: `1px solid ${t.border}`, textAlign: 'left' }}>
             <th style={{ padding: '10px' }}>{groupBy}</th>
             <th style={{ padding: '10px', textAlign: 'right', width: '60px' }}>Qty</th>
             <th style={{ padding: '10px', textAlign: 'right', width: '60px' }}>Odds</th>
@@ -780,8 +804,8 @@ const StatDrawOdds = ({
               <tr
                 key={name}
                 style={{
-                  backgroundColor: idx % 2 === 0 ? '#2a2a2a' : 'transparent',
-                  borderBottom: '1px solid #333'
+                  backgroundColor: idx % 2 === 0 ? t.panel : 'transparent',
+                  borderBottom: `1px solid ${t.border}`
                 }}
               >
                 <td style={{ padding: '10px' }}>{name}</td>
@@ -818,7 +842,7 @@ const StatDistribution = ({
       if (groupBy === 'Mana Value') {
         if (a[0] === '8+') return 1
         if (b[0] === '8+') return -1
-        return parseInt(a[0]) - parseInt(b[0])
+        return parseInt(a[0], 10) - parseInt(b[0], 10)
       }
       return a[0].localeCompare(b[0])
     })
@@ -829,14 +853,22 @@ const StatDistribution = ({
   return (
     <div
       style={{
-        backgroundColor: '#1e1e1e',
+        backgroundColor: t.element,
         padding: '20px',
         borderRadius: '6px',
-        border: '1px solid #333'
+        border: `1px solid ${t.border}`
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '30px' }}>
-        <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#eee' }}>Quantity of</span>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '10px',
+          marginBottom: '30px',
+          flexWrap: 'wrap'
+        }}
+      >
+        <span style={{ fontSize: '13px', fontWeight: 'bold', color: t.text }}>Quantity of</span>
         <select
           value={groupBy}
           onChange={(e) => setGroupBy(e.target.value)}
@@ -846,7 +878,7 @@ const StatDistribution = ({
             color: t.text,
             border: `1px solid ${t.border}`,
             borderRadius: '4px',
-            width: '200px',
+            width: 'min(200px, 100%)',
             outline: 'none'
           }}
         >
@@ -866,7 +898,7 @@ const StatDistribution = ({
             height: '180px',
             gap: '8px',
             width: '100%',
-            borderBottom: '1px solid #444'
+            borderBottom: `1px solid ${t.border}`
           }}
         >
           {categoryCounts.map(([name, count]) => (
@@ -899,7 +931,7 @@ const StatDistribution = ({
                   left: '50%',
                   transform: 'translateX(-50%)',
                   fontSize: '11px',
-                  color: '#ccc'
+                  color: t.subText
                 }}
               >
                 {count}
@@ -923,7 +955,7 @@ const StatDistribution = ({
               style={{
                 flex: 1,
                 fontSize: '11px',
-                color: '#eee',
+                color: t.text,
                 fontWeight: 'bold',
                 textAlign: 'center',
                 wordBreak: 'break-word'
@@ -962,7 +994,14 @@ export default function DeckStats({ hydratedCards, theme }: DeckStatsProps) {
         gap: '20px'
       }}
     >
-      <div style={{ display: 'flex', borderBottom: `1px solid ${theme.border}`, gap: '20px' }}>
+      <div
+        style={{
+          display: 'flex',
+          borderBottom: `1px solid ${theme.border}`,
+          gap: '20px',
+          flexWrap: 'wrap'
+        }}
+      >
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -975,7 +1014,7 @@ export default function DeckStats({ hydratedCards, theme }: DeckStatsProps) {
               fontSize: '14px',
               fontWeight: 'bold',
               cursor: 'pointer',
-              borderBottom: activeTab === tab.id ? `2px solid #f97316` : '2px solid transparent',
+              borderBottom: activeTab === tab.id ? '2px solid #f97316' : '2px solid transparent',
               marginBottom: '-1px',
               transition: 'all 0.2s'
             }}
@@ -987,7 +1026,9 @@ export default function DeckStats({ hydratedCards, theme }: DeckStatsProps) {
 
       <div style={{ paddingTop: '10px' }}>
         {activeTab === 'curve' && <StatManaCurve mainboardCards={mainboardCards} theme={theme} />}
-        {activeTab === 'color' && <StatColorDevotion mainboardCards={mainboardCards} />}
+        {activeTab === 'color' && (
+          <StatColorDevotion mainboardCards={mainboardCards} theme={theme} />
+        )}
         {activeTab === 'draw' && <StatDrawOdds mainboardCards={mainboardCards} theme={theme} />}
         {activeTab === 'distribution' && (
           <StatDistribution mainboardCards={mainboardCards} theme={theme} />

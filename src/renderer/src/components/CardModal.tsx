@@ -15,7 +15,7 @@ const ManaCost = ({ cost }: { cost: string }) => {
   if (!cost) return null
   const symbols = cost.match(/\{[^}]+\}/g) || []
   return (
-    <div style={{ display: 'inline-flex', gap: '3px', alignItems: 'center' }}>
+    <div style={{ display: 'inline-flex', gap: '3px', alignItems: 'center', flexWrap: 'wrap' }}>
       {symbols.map((sym, i) => {
         let bg = '#CCCCCC'
         if (sym.includes('W')) bg = '#F8E7B9'
@@ -85,7 +85,8 @@ export default function CardModal({
         zIndex: 9999,
         display: 'flex',
         justifyContent: 'center',
-        alignItems: 'center'
+        alignItems: 'center',
+        padding: '16px'
       }}
     >
       <div
@@ -94,11 +95,11 @@ export default function CardModal({
           backgroundColor: t.panel,
           borderRadius: '12px',
           display: 'flex',
+          flexWrap: 'wrap',
           border: `1px solid ${t.border}`,
-          overflow: 'hidden',
+          overflowY: 'auto',
           boxShadow: '0 20px 50px rgba(0,0,0,0.5)',
-          maxWidth: '800px',
-          width: '100%',
+          width: 'min(800px, 100%)',
           maxHeight: '90vh'
         }}
       >
@@ -110,6 +111,7 @@ export default function CardModal({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
+            flex: '0 1 auto',
             borderRight: `1px solid ${t.border}`
           }}
         >
@@ -117,7 +119,9 @@ export default function CardModal({
             src={localImage || card.imageUrl}
             alt={card.name}
             style={{
-              width: '300px',
+              width: 'clamp(200px, 32vw, 300px)',
+              aspectRatio: '488 / 680',
+              objectFit: 'contain',
               borderRadius: '14px',
               boxShadow: '0 10px 20px rgba(0,0,0,0.4)'
             }}
@@ -144,14 +148,15 @@ export default function CardModal({
           </button>
         </div>
 
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <div style={{ flex: '1 1 280px', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
           <div
             style={{
               padding: '20px',
               borderBottom: `1px solid ${t.border}`,
               display: 'flex',
               justifyContent: 'space-between',
-              alignItems: 'flex-start'
+              alignItems: 'flex-start',
+              gap: '12px'
             }}
           >
             <div>
@@ -289,7 +294,7 @@ export default function CardModal({
                     <input
                       value={card.quantity}
                       onChange={(e) =>
-                        onUpdateQuantity(card.id, card.section, parseInt(e.target.value) || 0)
+                        onUpdateQuantity(card.id, card.section, parseInt(e.target.value, 10) || 0)
                       }
                       style={{
                         width: '40px',
